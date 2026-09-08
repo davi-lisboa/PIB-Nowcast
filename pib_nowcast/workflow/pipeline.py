@@ -52,8 +52,12 @@ else:
 # %% Tratamentos 
 
 ## -> Deflacionar valores nominais
-old_full_data_defl = deflate(old_full_data, specs_df)
-new_full_data_defl = deflate(new_full_data, specs_df)
+
+old_full_data_defl = old_full_data.copy()
+new_full_data_defl = new_full_data.copy()
+
+# old_full_data_defl = deflate(old_full_data, specs_df)
+# new_full_data_defl = deflate(new_full_data, specs_df)
 
 ## -> Ajuste sazonal
 if not SKIP_SEAS_ADJ:

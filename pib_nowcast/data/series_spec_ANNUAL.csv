@@ -6,7 +6,6 @@ concessoes_livres_PJ_total;24443;['Global', 'Credit'];Monthly;1;0;sgs;10
 concessoes_livres_PF_total;24444;['Global', 'Credit'];Monthly;1;0;sgs;10
 concessoes_direcionados_PJ_total;24446;['Global', 'Credit'];Monthly;1;0;sgs;10
 concessoes_direcionados_PF_total;24447;['Global', 'Credit'];Monthly;1;0;sgs;10
-selic_mensal;4189;['Global', 'Credit'];Monthly;0;N/A;sgs;8
 inadimplencia_livres_total;21085;['Global', 'Credit'];Monthly;0;N/A;sgs;8
 inadimplencia_livres_PJ_total;21086;['Global', 'Credit'];Monthly;0;N/A;sgs;8
 inadimplencia_livres_PF_total;21112;['Global', 'Credit'];Monthly;0;N/A;sgs;8
@@ -47,7 +46,7 @@ cons_energ_industrial;1404;['Global', 'Output'];Monthly;0;N/A;sgs;10
 cons_energ_outros;1405;['Global', 'Output'];Monthly;0;N/A;sgs;10
 pmc_combustiveis;28474;['Global', 'Output'];Monthly;1;N/A;sgs;10
 pmc_hiper_supermercados;28476;['Global', 'Output'];Monthly;1;N/A;sgs;10
-pmc_vestuário;28477;['Global', 'Output'];Monthly;1;N/A;sgs;10
+pmc_vestuario;28477;['Global', 'Output'];Monthly;1;N/A;sgs;10
 pmc_moveis_eletrodomesticos;28478;['Global', 'Output'];Monthly;1;N/A;sgs;10
 pmc_automoveis;28479;['Global', 'Output'];Monthly;1;N/A;sgs;10
 pmc_farmaceuticos;28480;['Global', 'Output'];Monthly;1;N/A;sgs;10

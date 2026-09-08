@@ -53,7 +53,18 @@ TARGETS = {
             pd.Timestamp('2026-04-30'),
             pd.Timestamp('2026-05-31')
         ]
-    }
+    },
+
+    '2026Q2': {
+            'pib_date': pd.Timestamp('2026-06-01'),
+            'simulation_months': [
+                pd.Timestamp('2026-04-30'),
+                pd.Timestamp('2026-05-31'),
+                pd.Timestamp('2026-06-30'),
+                pd.Timestamp('2026-07-31'),
+                pd.Timestamp('2026-08-31')
+            ]
+        }
 }
 
 RESULTS_FILE = DATA_DIR / 'backtest_results.xlsx'
