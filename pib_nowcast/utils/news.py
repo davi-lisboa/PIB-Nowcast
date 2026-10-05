@@ -154,9 +154,9 @@ def get_new_forecasts_annual(
         [['estimate (new)']]
         .reset_index()
         .assign(
-            update_date=today,
+            update_date = today,
             estimate='predicted_mean',
-            type='yoy'
+            type = 'yoy'
         )
         .rename(columns={
             'impact date': 'reference date',
@@ -182,11 +182,11 @@ def get_new_forecasts_annual(
             'upper pib': 'upper',
         })
         .melt(id_vars='reference date', var_name='estimate', value_name='forecast')
-        .assign(
-            impacted_variable='pib',
-            update_date=today,
-            type='yoy'
-        )
+        .assign(**{
+            'impacted variable': 'pib',
+            'update_date': today,
+            'type': 'yoy'
+        })
     )
 
     all_forecasts_df = pd.concat([new_point_forecasts, new_interval_forecasts], ignore_index=True)
@@ -260,10 +260,13 @@ def get_impacts(news, specs, save_to: str | None = None) -> None:
     impacts = (
             news
             .details_by_impact
-            .droplevel(level=[0, 1], axis=0)
-            .reset_index('updated variable')
+            .droplevel(level=[1, 2], axis=0)
+            .reset_index()
+            .rename(
+                    columns = {'impact date': 'reference date'}
+                    )
             .assign(
-                    update_date=today,
+                    update_date = today,
                     factor = lambda df: df['updated variable'].map(factors).fillna('Residuals')
                     )
           )
