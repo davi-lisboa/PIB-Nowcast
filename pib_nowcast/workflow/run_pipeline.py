@@ -55,9 +55,26 @@ def main(
     ## Coleta dados mais recentes
     new_full_data = get_data_parallel(specs_df, start_date)
 
-    # Reordenar as colunas para evitar erros no apply do statsmodels
-    old_full_data = old_full_data.reindex(columns=new_full_data.columns)
-    new_full_data = new_full_data.reindex(columns=old_full_data.columns)
+    #  Checks
+    if len(old_full_data.columns) == len(new_full_data.columns):
+        print(f"[INFO] Nº de colunas do dataset antigo e novo conferem: {len(old_full_data.columns)} colunas.") 
+
+        if False in [x in old_full_data.columns for x in new_full_data]: # Testa presença de todos os dados mais recentes
+            print(f"[WARNING] Há novas séries no dataset mais recente que não estavam no dataset antigo. Verifique se houve adição de novas séries.")
+            sys.exit(1)
+
+        elif False in [x in new_full_data.columns for x in old_full_data]: # Testa presença de todos os dados mais antigos
+            print(f"[WARNING] Há séries no dataset antigo que não estão no dataset mais recente. Verifique se houve remoção de séries.")
+            sys.exit(1)
+
+        else:
+            print(f"[INFO] Todos os dados do dataset antigo estão presentes no dataset mais recente. Prosseguindo com o processo.")
+            new_full_data = new_full_data.reindex(columns=old_full_data.columns) # Reordenar colunas para garantir que a ordem seja a mesma do dataset antigo
+
+    else:
+        print(f"[WARNING] Nº de colunas do dataset antigo e novo NÃO conferem: {len(old_full_data.columns)} vs {len(new_full_data.columns)} colunas.")
+        sys.exit(1)
+
 
     #  Comparação
     if old_full_data.equals(new_full_data):
