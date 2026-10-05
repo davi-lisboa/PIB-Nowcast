@@ -79,7 +79,12 @@ def main(
     #  Comparação
     if old_full_data.equals(new_full_data):
         print("Sem dados novos ou revisões, encerrando processso.")
-        return None
+        return {
+        'database': new_full_data,
+        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx'),
+        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx'),
+        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx'),
+    }
     else:
         print("Houve atualização/revisão nos dados, prosseguindo com o processo.")
 
@@ -224,10 +229,10 @@ def main(
         print("Base antiga não foi sobrescrita.")
 
     return {
-        'old_model': old_model,
-        'new_model': new_model,
-        'news': news,
-        'forecasts': forecasts_df
+        'database': new_full_data,
+        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx'),
+        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx'),
+        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx'),
     }
 # %% Run
 if __name__ == '__main__':
