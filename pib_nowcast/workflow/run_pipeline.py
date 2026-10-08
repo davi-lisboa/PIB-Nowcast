@@ -26,7 +26,7 @@ from pib_nowcast.utils.plots import plot_factors, plot_factors_vs_pib
 from pib_nowcast.utils.model_builder import build_dfm
 
 # --- CONFIGURAÇÕES PADRÃO DO USUÁRIO ---
-REFIT_MODEL = True
+REFIT_MODEL = False
 SAVE_PARAMS = True
 EXPORT_RESULTS = True
 UPDATE_BASE_DATA = True
@@ -75,6 +75,7 @@ def main(
         print(f"[WARNING] Nº de colunas do dataset antigo e novo NÃO conferem: {len(old_full_data.columns)} vs {len(new_full_data.columns)} colunas.")
         sys.exit(1)
 
+    # display(new_full_data)
 
     #  Comparação
     if old_full_data.equals(new_full_data):

@@ -89,7 +89,6 @@ fenabrave_caminhoes;7386;['Global', 'Output'];Monthly;0;N/A;sgs;10
 fenabrave_onibus;7387;['Global', 'Output'];Monthly;0;N/A;sgs;10
 fgv_nuci;28561;['Global', 'Output'];Monthly;1;N/A;sgs;8
 abcr_trafego_veiculos_pesados;28553;['Global', 'Output'];Monthly;1;N/A;sgs;10
-papelao_expedicao;ABPO12_PAPEL12;['Global', 'Output'];Monthly;0;N/A;ipeadata;10
 pms_servicos_familias;21638;['Global', 'Output'];Monthly;0;0;sgs;10
 pms_tic;21639;['Global', 'Output'];Monthly;0;0;sgs;10
 pms_servicos_profissionais;21640;['Global', 'Output'];Monthly;0;0;sgs;10
