@@ -8,6 +8,10 @@ on:
     - cron: '30 21 * * 5'  # 18:30 BRT
   workflow_dispatch:        # permite rodar manualmente
 
+concurrency:
+  group: pib-nowcast-pipeline
+  cancel-in-progress: false
+
 jobs:
   run_pipeline:
     runs-on: ubuntu-latest
@@ -42,7 +46,7 @@ jobs:
           git config --global user.name "github-actions"
           git config --global user.email "actions@github.com"
 
-          git add pib_nowcast/data/news_impacts.xlsx pib_nowcast/data/forecasts.xlsx pib_nowcast/data/factors.xlsx || true
+          git add pib_nowcast/data/impacts.xlsx pib_nowcast/data/forecasts.xlsx pib_nowcast/data/factors.xlsx pib_nowcast/data/last_data_at_time_*.xlsx
           git diff --cached --quiet && echo "Nenhuma mudança detectada" || (
             git commit -m "Atualiza outputs do pipeline automaticamente [skip ci]" && git push
           )

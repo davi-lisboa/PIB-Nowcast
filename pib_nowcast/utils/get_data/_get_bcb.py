@@ -46,9 +46,14 @@ def get_bcb_parallel(
     if not series:
         return pd.DataFrame()
 
-    # Utilize sgs.async_get to fetch all series concurrently
-    bcb_series = asyncio.run(sgs.async_get(series, start=start))
-
+    try:
+        # sgs.async_get é mais rápido, mas em algumas respostas da API
+        # do SGS vem sem a coluna 'Date' e o pacote levanta KeyError.
+        # Fallback para a versão síncrona evita quebrar o pipeline.
+        bcb_series = asyncio.run(sgs.async_get(series, start=start))
+    except Exception as exc:
+        print(f"[WARNING] Fallback do SGS paralelo para get() após erro em async_get: {exc}")
+        bcb_series = sgs.get(series, start=start)
 
     return bcb_series
 

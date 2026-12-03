@@ -13,7 +13,13 @@ from statsmodels.tsa.api import DynamicFactorMQ
 from pib_nowcast.config import SERIES_SPEC, LAST_DATA, DATA_DIR, START_DATE, OUTLIER_THRESHOLD, RECESSIONS, MODEL_PARAMS_FILE, FIG_DIR, SKIP_SEAS_ADJ
 from pib_nowcast.utils.get_data import get_data, get_data_parallel
 from pib_nowcast.utils.transformations import seas_adj_stl_parallel, make_stationary, deflate, remove_outliers
-from pib_nowcast.utils.news import get_news_impacts, get_impacts, get_new_forecasts, get_new_forecasts_annual
+from pib_nowcast.utils.news import (
+    FORECAST_HORIZON_QUARTERS,
+    get_news_impacts,
+    get_impacts,
+    get_new_forecasts,
+    get_new_forecasts_annual,
+)
 from pib_nowcast.utils.plots import plot_factors, plot_factors_vs_pib
 from pib_nowcast.utils.model_builder import build_dfm
 
@@ -190,7 +196,11 @@ plot_factors_vs_pib(new_model, pib_series=new_full_data_stat['pib'], save_fig=Tr
 news = new_model.news(
     comparison=old_model, 
     impacted_variable='pib', 
-    impact_date=next_pib_quarter_timestamp.strftime('%Y-%m-%d'),
+    start=next_pib_quarter_timestamp.strftime('%Y-%m-%d'),
+    end=(
+        next_pib_quarter_timestamp
+        + pd.DateOffset(months=3 * (FORECAST_HORIZON_QUARTERS - 1))
+    ).strftime('%Y-%m-%d'),
     # tolerance=1e-5,
     comparison_type='previous',
     revisions_details_start=-12  # Limita as matrizes de revisões apenas para os últimos 12 meses

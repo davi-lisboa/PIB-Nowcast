@@ -19,7 +19,7 @@ from pib_nowcast.utils.transformations import (
     seas_adj_stl_parallel, make_stationary, deflate, remove_outliers
 )
 from pib_nowcast.utils.news import (
-    get_impacts, get_new_forecasts, get_new_forecasts_annual, 
+    FORECAST_HORIZON_QUARTERS, get_impacts, get_new_forecasts, get_new_forecasts_annual,
     get_factors_history, get_news_impacts
 )
 from pib_nowcast.utils.plots import plot_factors, plot_factors_vs_pib
@@ -50,7 +50,7 @@ def main(
 
     # Coletas
     ## Dataset completo, última run
-    old_full_data = pd.read_excel(LAST_DATA, sheet_name='full_dataset', index_col='Date')
+    old_full_data = pd.read_excel(LAST_DATA, sheet_name='full_dataset', index_col='Date', engine='openpyxl')
 
     ## Coleta dados mais recentes
     new_full_data = get_data_parallel(specs_df, start_date)
@@ -82,9 +82,9 @@ def main(
         print("Sem dados novos ou revisões, encerrando processso.")
         return {
         'database': new_full_data,
-        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx'),
-        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx'),
-        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx'),
+        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx', engine='openpyxl'),
+        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx', engine='openpyxl'),
+        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx', engine='openpyxl'),
     }
     else:
         print("Houve atualização/revisão nos dados, prosseguindo com o processo.")
@@ -180,7 +180,11 @@ def main(
     news = new_model.news(
         comparison=old_model, 
         impacted_variable='pib', 
-        impact_date=next_pib_quarter_timestamp.strftime('%Y-%m-%d'),
+        start=next_pib_quarter_timestamp.strftime('%Y-%m-%d'),
+        end=(
+            next_pib_quarter_timestamp
+            + pd.DateOffset(months=3 * (FORECAST_HORIZON_QUARTERS - 1))
+        ).strftime('%Y-%m-%d'),
         comparison_type='previous',
         revisions_details_start=-12
     )
@@ -224,16 +228,16 @@ def main(
 
     # Atualizar base de dados
     if update_base_data:
-        new_full_data.to_excel(LAST_DATA, sheet_name='full_dataset')
+        new_full_data.to_excel(LAST_DATA, sheet_name='full_dataset', engine='openpyxl')
         print(f"Base antiga sobrescrita com sucesso em {LAST_DATA.name}.")
     else:
         print("Base antiga não foi sobrescrita.")
 
     return {
         'database': new_full_data,
-        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx'),
-        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx'),
-        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx'),
+        'news': pd.read_excel(DATA_DIR / 'impacts.xlsx', engine='openpyxl'),
+        'forecasts': pd.read_excel(DATA_DIR / 'forecasts.xlsx', engine='openpyxl'),
+        'factors': pd.read_excel(DATA_DIR / 'factors.xlsx', engine='openpyxl'),
     }
 # %% Run
 if __name__ == '__main__':

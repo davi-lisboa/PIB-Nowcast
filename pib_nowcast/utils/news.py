@@ -2,7 +2,58 @@ import os
 import pandas as pd
 import datetime as dt
 
-def get_news_impacts(news, save_to: str | None = None) -> None:
+
+FORECAST_HORIZON_QUARTERS = 4
+
+
+def _forecast_quarter_dates(first_forecast_date: pd.Timestamp) -> pd.DatetimeIndex:
+    return pd.DatetimeIndex([
+        first_forecast_date + pd.DateOffset(months=3 * quarter)
+        for quarter in range(FORECAST_HORIZON_QUARTERS)
+    ])
+
+
+def _save_daily_history(
+    daily_df: pd.DataFrame,
+    save_to: str | os.PathLike[str] | None,
+    run_date: dt.date,
+    replace_same_day: bool = True,
+) -> None:
+    if save_to is None:
+        return
+
+    run_date = pd.Timestamp(run_date).normalize()
+    if not daily_df.empty:
+        run_dates = (
+            pd.to_datetime(daily_df['update_date'], errors='raise')
+            .dt.normalize()
+            .dropna()
+            .unique()
+        )
+        if len(run_dates) != 1 or run_dates[0] != run_date:
+            raise ValueError(
+                f"Expected all new rows to have update_date {run_date.date()}, "
+                f"got {len(run_dates)} distinct dates."
+            )
+
+    if os.path.exists(save_to):
+        history_df = pd.read_excel(save_to)
+        if replace_same_day:
+            history_dates = pd.to_datetime(
+                history_df['update_date'], errors='raise'
+            ).dt.normalize()
+            history_df = history_df.loc[history_dates != run_date]
+        final_df = pd.concat([history_df, daily_df], ignore_index=True)
+    else:
+        final_df = daily_df
+
+    final_df.to_excel(save_to, index=False)
+
+
+def get_news_impacts(
+    news,
+    save_to: str | os.PathLike[str] | None = None,
+) -> None:
     """Extrai os impactos (news) de uma dada atualização de modelo e os salva historicamente."""
     today = dt.date.today()
 
@@ -24,15 +75,7 @@ def get_news_impacts(news, save_to: str | None = None) -> None:
         .assign(update_date=today)
     )
 
-    if save_to:
-        if os.path.exists(save_to):
-            # Se já existir um histórico, carrega, anexa e sobrescreve
-            history_df = pd.read_excel(save_to)
-            final_df = pd.concat([history_df, impacts_df], ignore_index=True)
-            final_df.to_excel(save_to, index=False)
-        else:
-            # Primeiro arquivo
-            impacts_df.to_excel(save_to, index=False)
+    _save_daily_history(impacts_df, save_to, today)
             
     return None
 
@@ -43,10 +86,11 @@ def get_new_forecasts(
     last_pib_date_timestamp, 
     next_pib_quarter_timestamp, 
     historical_pib_index: pd.DataFrame,
-    save_to: str | None = None
+    save_to: str | os.PathLike[str] | None = None
 ) -> pd.DataFrame:
     """Extrai as projeções pontuais (mean) e intervalares (conf_int) e as salva historicamente."""
     today = dt.date.today()
+    forecast_dates = _forecast_quarter_dates(next_pib_quarter_timestamp)
     
     # Extrai do objeto news do statsmodels apenas a previsão média pontual ('estimate (new)')
     # Renomeia colunas para manter compatibilidade com o formato de arquivo de forecasts
@@ -64,20 +108,22 @@ def get_new_forecasts(
             'impact date': 'reference date',
             'estimate (new)': 'forecast'
         })
+        .assign(**{'reference date': lambda df: pd.to_datetime(df['reference date'])})
+        .loc[lambda df: pd.to_datetime(df['reference date']).isin(forecast_dates)]
     )
 
     # Gera intervalo de confiança iterando a função get_prediction no modelo recém atualizado
-    # Filtra apenas a estimativa da variável alvo para a data do próximo PIB
+    # Filtra as estimativas da variável alvo para os quatro trimestres projetados
     new_interval_forecasts = (
         new_model_res
         .get_prediction(
                         start=last_pib_date_timestamp,
-                        end=next_pib_quarter_timestamp,
+                        end=forecast_dates[-1],
                         dynamic=False,
                         information_set='predicted'
                         ) 
         .conf_int()
-        .loc[[next_pib_quarter_timestamp], ['lower pib', 'upper pib']]
+        .loc[forecast_dates, ['lower pib', 'upper pib']]
         .reset_index()
         .rename(columns={
             'index': 'reference date',
@@ -93,47 +139,66 @@ def get_new_forecasts(
                 'type': 'qoq'
             }
         )
+        .assign(**{'reference date': lambda df: pd.to_datetime(df['reference date'])})
     )
 
-    # Calcula projeção de Índice e YoY%
-    qoq_mean = new_point_forecasts['forecast'].iloc[0]
-    qoq_lower = new_interval_forecasts.loc[new_interval_forecasts['estimate'] == 'lower', 'forecast'].iloc[0]
-    qoq_upper = new_interval_forecasts.loc[new_interval_forecasts['estimate'] == 'upper', 'forecast'].iloc[0]
-    
-    # Índice histórico
-    i_t = historical_pib_index['pib'].iloc[-1]
-    i_t_minus_3 = historical_pib_index['pib'].iloc[-4]
-    
-    # Novas projeções de Índice
-    index_mean = i_t * (1 + qoq_mean / 100)
-    index_lower = i_t * (1 + qoq_lower / 100)
-    index_upper = i_t * (1 + qoq_upper / 100)
-    
-    # Novas projeções de YoY%
-    yoy_mean = (index_mean / i_t_minus_3 - 1) * 100
-    yoy_lower = (index_lower / i_t_minus_3 - 1) * 100
-    yoy_upper = (index_upper / i_t_minus_3 - 1) * 100
-    
-    new_metrics = pd.DataFrame([
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': index_mean, 'update_date': today, 'estimate': 'predicted_mean', 'type': 'index'},
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': index_lower, 'update_date': today, 'estimate': 'lower', 'type': 'index'},
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': index_upper, 'update_date': today, 'estimate': 'upper', 'type': 'index'},
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': yoy_mean, 'update_date': today, 'estimate': 'predicted_mean', 'type': 'yoy'},
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': yoy_lower, 'update_date': today, 'estimate': 'lower', 'type': 'yoy'},
-        {'reference date': next_pib_quarter_timestamp, 'impacted variable': 'pib', 'forecast': yoy_upper, 'update_date': today, 'estimate': 'upper', 'type': 'yoy'},
-    ])
+    # Acumula os forecasts QoQ para calcular os índices e taxas YoY em cada horizonte.
+    qoq_forecasts = pd.concat([
+        new_point_forecasts[['reference date', 'estimate', 'forecast']],
+        new_interval_forecasts[['reference date', 'estimate', 'forecast']],
+    ]).pivot(index='reference date', columns='estimate', values='forecast')
+
+    historical_index = historical_pib_index['pib'].copy()
+    historical_index.index = pd.to_datetime(historical_index.index)
+    projected_indexes: dict[str, dict[pd.Timestamp, float]] = {
+        estimate: {} for estimate in ('predicted_mean', 'lower', 'upper')
+    }
+    new_metrics_rows = []
+
+    for forecast_date in forecast_dates:
+        previous_date = forecast_date - pd.DateOffset(months=3)
+        previous_indexes = {
+            estimate: (
+                projected_indexes[estimate][previous_date]
+                if previous_date in projected_indexes[estimate]
+                else historical_index.loc[previous_date]
+            )
+            for estimate in projected_indexes
+        }
+        yoy_base_index = historical_index.loc[
+            forecast_date - pd.DateOffset(months=12)
+        ]
+
+        for estimate, previous_index in previous_indexes.items():
+            index_forecast = previous_index * (
+                1 + qoq_forecasts.loc[forecast_date, estimate] / 100
+            )
+            projected_indexes[estimate][forecast_date] = index_forecast
+            new_metrics_rows.extend([
+                {
+                    'reference date': forecast_date,
+                    'impacted variable': 'pib',
+                    'forecast': index_forecast,
+                    'update_date': today,
+                    'estimate': estimate,
+                    'type': 'index',
+                },
+                {
+                    'reference date': forecast_date,
+                    'impacted variable': 'pib',
+                    'forecast': (index_forecast / yoy_base_index - 1) * 100,
+                    'update_date': today,
+                    'estimate': estimate,
+                    'type': 'yoy',
+                },
+            ])
+
+    new_metrics = pd.DataFrame(new_metrics_rows)
 
     # Unifica as estimativas pontuais e intervalares num mesmo formato tabular
     all_forecasts_df = pd.concat([new_point_forecasts, new_interval_forecasts, new_metrics], ignore_index=True)
 
-    if save_to:
-        if os.path.exists(save_to):
-            # Histórico existe
-            history_df = pd.read_excel(save_to)
-            final_df = pd.concat([history_df, all_forecasts_df], ignore_index=True)
-            final_df.to_excel(save_to, index=False)
-        else:
-            all_forecasts_df.to_excel(save_to, index=False)
+    _save_daily_history(all_forecasts_df, save_to, today)
             
     return all_forecasts_df
 
@@ -143,10 +208,11 @@ def get_new_forecasts_annual(
     new_model_res,
     last_pib_date_timestamp,
     next_pib_quarter_timestamp,
-    save_to: str | None = None
+    save_to: str | os.PathLike[str] | None = None
 ) -> pd.DataFrame:
     """Extrai previsões YoY para series_spec ANNUAL e salva historicamente."""
     today = dt.date.today()
+    forecast_dates = _forecast_quarter_dates(next_pib_quarter_timestamp)
 
     new_point_forecasts = (
         news
@@ -162,18 +228,20 @@ def get_new_forecasts_annual(
             'impact date': 'reference date',
             'estimate (new)': 'forecast'
         })
+        .assign(**{'reference date': lambda df: pd.to_datetime(df['reference date'])})
+        .loc[lambda df: pd.to_datetime(df['reference date']).isin(forecast_dates)]
     )
 
     new_interval_forecasts = (
         new_model_res
         .get_prediction(
             start=last_pib_date_timestamp,
-            end=next_pib_quarter_timestamp,
+            end=forecast_dates[-1],
             dynamic=False,
             information_set='predicted'
         )
         .conf_int()
-        .loc[[next_pib_quarter_timestamp], ['lower pib', 'upper pib']]
+        .loc[forecast_dates, ['lower pib', 'upper pib']]
         .reset_index()
         .rename(columns={
             'index': 'reference date',
@@ -187,22 +255,20 @@ def get_new_forecasts_annual(
             'update_date': today,
             'type': 'yoy'
         })
+        .assign(**{'reference date': lambda df: pd.to_datetime(df['reference date'])})
     )
 
     all_forecasts_df = pd.concat([new_point_forecasts, new_interval_forecasts], ignore_index=True)
 
-    if save_to:
-        if os.path.exists(save_to):
-            history_df = pd.read_excel(save_to)
-            final_df = pd.concat([history_df, all_forecasts_df], ignore_index=True)
-            final_df.to_excel(save_to, index=False)
-        else:
-            all_forecasts_df.to_excel(save_to, index=False)
+    _save_daily_history(all_forecasts_df, save_to, today)
 
     return all_forecasts_df
 
 
-def get_factors_history(model_res, save_to: str | None = None) -> None:
+def get_factors_history(
+    model_res,
+    save_to: str | os.PathLike[str] | None = None,
+) -> None:
     """Combina fatores smoothed e filtered, formatando para longo e salvando historicamente."""
     today = dt.date.today()
     
@@ -216,23 +282,21 @@ def get_factors_history(model_res, save_to: str | None = None) -> None:
     factors_df = factors_df.rename(columns={model_res.factors.smoothed.index.name or 'index': 'reference date'})
     factors_df['update_date'] = today
     
-    if save_to:
-        if os.path.exists(save_to):
-            history_df = pd.read_excel(save_to)
-            final_df = pd.concat([history_df, factors_df], ignore_index=True)
-            final_df.to_excel(save_to, index=False)
-        else:
-            factors_df.to_excel(save_to, index=False)
+    _save_daily_history(factors_df, save_to, today)
 
 
 
-def get_impacts(news, specs, save_to: str | None = None) -> None:
-    """Extrai os impactos de notícias do modelo e salva o histórico.
+def get_impacts(
+    news,
+    specs: pd.DataFrame,
+    save_to: str | os.PathLike[str] | None = None,
+) -> pd.DataFrame:
+    """Extrai impactos de notícias e revisões, e salva o histórico.
 
     Parameters
     ----------
     news : object
-        Objeto de atualização do modelo contendo o atributo `details_by_impact`.
+        Objeto de atualização do modelo com detalhes de notícias e revisões.
     specs : pandas.DataFrame
         Especificações das variáveis, com coluna `variable` e coluna `factors`.
     save_to : str | None, optional
@@ -240,8 +304,9 @@ def get_impacts(news, specs, save_to: str | None = None) -> None:
 
     Returns
     -------
-    None
-        A função grava o resultado em arquivo quando `save_to` é fornecido.
+    pandas.DataFrame
+        Impactos de notícias e revisões, com seus fatores. Se houver
+        ``save_to``, o resultado também é salvo no histórico.
     """
 
     import ast
@@ -258,27 +323,36 @@ def get_impacts(news, specs, save_to: str | None = None) -> None:
     factors = {k: v[1] for k, v in factors.items()}
 
     impacts = (
-            news
-            .details_by_impact
-            .droplevel(level=[1, 2], axis=0)
-            .reset_index()
-            .rename(
-                    columns = {'impact date': 'reference date'}
-                    )
-            .assign(
-                    update_date = today,
-                    factor = lambda df: df['updated variable'].map(factors).fillna('Residuals')
-                    )
-          )
+        news
+        .details_by_impact
+        .droplevel(level=[1, 2], axis=0)
+        .reset_index()
+        .rename(columns={'impact date': 'reference date'})
+        .assign(
+            update_date=today,
+            factor=lambda df: df['updated variable'].map(factors).fillna('Residuals'),
+        )
+    )
 
-    if save_to:
-            if os.path.exists(save_to):
-                # Se já existir um histórico, carrega, anexa e sobrescreve
-                history_df = pd.read_excel(save_to)
-                final_df = pd.concat([history_df, impacts], ignore_index=True)
-                final_df.to_excel(save_to, index=False)
-            else:
-                # Primeiro arquivo
-                impacts.to_excel(save_to, index=False)
-                
+    revisions = (
+        news.revision_details_by_impact
+        .reset_index()
+        .rename(columns={
+            'impact date': 'reference date',
+            'revised variable': 'updated variable',
+            'revised': 'observed',
+            'observed (prev)': 'forecast (prev)',
+            'revision': 'news',
+        })
+        .assign(
+            update_date=today,
+            factor=lambda df: df['updated variable'].map(factors).fillna('Residuals'),
+        )
+    )
+    grouped_revisions = revisions['updated variable'].eq('all prior revisions')
+    revisions.loc[grouped_revisions, 'factor'] = 'Revisions'
+    impacts = pd.concat([impacts, revisions], ignore_index=True)
+
+    _save_daily_history(impacts, save_to, today, replace_same_day=False)
+
     return impacts
