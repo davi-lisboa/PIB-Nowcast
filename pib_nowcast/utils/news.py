@@ -2,8 +2,24 @@ import os
 import pandas as pd
 import datetime as dt
 
+from statsmodels.tsa.x13 import x13_arima_analysis
+
+from pib_nowcast.config import X13_PATH
+
 
 FORECAST_HORIZON_QUARTERS = 4
+ANNUAL_X13_RAWSPEC = """series{}
+transform{function=auto}
+regression{aictest=(td easter)}
+pickmdl{
+    method = best
+    identify = all
+    }
+outlier{types= all}
+forecast{
+    maxlead=6
+    maxback=0
+    }"""
 
 
 def _forecast_quarter_dates(first_forecast_date: pd.Timestamp) -> pd.DatetimeIndex:
@@ -208,9 +224,10 @@ def get_new_forecasts_annual(
     new_model_res,
     last_pib_date_timestamp,
     next_pib_quarter_timestamp,
+    historical_pib_index: pd.DataFrame,
     save_to: str | os.PathLike[str] | None = None
 ) -> pd.DataFrame:
-    """Extrai previsões YoY para series_spec ANNUAL e salva historicamente."""
+    """Extrai previsões YoY, índice e QoQ dessazonalizado para series_spec ANNUAL."""
     today = dt.date.today()
     forecast_dates = _forecast_quarter_dates(next_pib_quarter_timestamp)
 
@@ -258,7 +275,114 @@ def get_new_forecasts_annual(
         .assign(**{'reference date': lambda df: pd.to_datetime(df['reference date'])})
     )
 
-    all_forecasts_df = pd.concat([new_point_forecasts, new_interval_forecasts], ignore_index=True)
+    yoy_forecasts = pd.concat([
+        new_point_forecasts[['reference date', 'estimate', 'forecast']],
+        new_interval_forecasts[['reference date', 'estimate', 'forecast']],
+    ]).pivot(index='reference date', columns='estimate', values='forecast')
+
+    missing_forecasts = forecast_dates.difference(yoy_forecasts.index)
+    if not missing_forecasts.empty:
+        raise ValueError(
+            f"Missing annual PIB forecasts for: {missing_forecasts.strftime('%Y-%m-%d').tolist()}"
+        )
+
+    historical_index = historical_pib_index['pib'].dropna().copy()
+    historical_index.index = pd.to_datetime(historical_index.index)
+    historical_index = historical_index.sort_index()
+    if historical_index.index.has_duplicates:
+        raise ValueError("Historical PIB index contains duplicate dates.")
+
+    yoy_base_dates = forecast_dates - pd.DateOffset(months=12)
+    missing_history = yoy_base_dates.difference(historical_index.index)
+    if not missing_history.empty:
+        raise ValueError(
+            "Historical PIB index is missing same-quarter bases for: "
+            f"{missing_history.strftime('%Y-%m-%d').tolist()}"
+        )
+
+    projected_indexes: dict[str, pd.Series] = {}
+    metric_rows = []
+    for estimate in ('predicted_mean', 'lower', 'upper'):
+        index_forecast = pd.Series(
+            {
+                forecast_date: historical_index.loc[
+                    forecast_date - pd.DateOffset(months=12)
+                ] * (1 + yoy_forecasts.loc[forecast_date, estimate] / 100)
+                for forecast_date in forecast_dates
+            },
+            dtype=float,
+        )
+        projected_indexes[estimate] = index_forecast
+
+        metric_rows.extend(
+            {
+                'reference date': forecast_date,
+                'impacted variable': 'pib',
+                'forecast': value,
+                'update_date': today,
+                'estimate': estimate,
+                'type': 'index',
+            }
+            for forecast_date, value in index_forecast.items()
+        )
+
+        if (index_forecast <= 0).any():
+            raise ValueError(
+                f"PIB index forecast must be positive for the multiplicative X-13 model ({estimate})."
+            )
+
+    point_extended_index = pd.concat([
+        historical_index,
+        projected_indexes['predicted_mean'],
+    ]).sort_index()
+    if (point_extended_index <= 0).any():
+        raise ValueError("PIB index must be positive for the multiplicative X-13 model.")
+
+    sa_index = x13_arima_analysis(
+        endog=point_extended_index,
+        rawspec=ANNUAL_X13_RAWSPEC,
+        x12path=str(X13_PATH),
+    ).seasadj
+    sa_index.index = pd.to_datetime(sa_index.index)
+    seasonal_factors = point_extended_index / sa_index
+
+    sa_forecasts = {
+        estimate: index_forecast / seasonal_factors.loc[forecast_dates]
+        for estimate, index_forecast in projected_indexes.items()
+    }
+
+    for estimate in ('predicted_mean', 'lower', 'upper'):
+        # QoQ bounds use adverse combinations across adjacent quarters.
+        previous_estimate = {
+            'predicted_mean': 'predicted_mean',
+            'lower': 'upper',
+            'upper': 'lower',
+        }[estimate]
+
+        for forecast_date in forecast_dates:
+            previous_date = forecast_date - pd.DateOffset(months=3)
+            previous_sa_index = (
+                sa_index.loc[previous_date]
+                if previous_date not in forecast_dates
+                else sa_forecasts[previous_estimate].loc[previous_date]
+            )
+            qoq_sa_forecast = (
+                sa_forecasts[estimate].loc[forecast_date] / previous_sa_index - 1
+            ) * 100
+            metric_rows.append({
+                'reference date': forecast_date,
+                'impacted variable': 'pib',
+                'forecast': qoq_sa_forecast,
+                'update_date': today,
+                'estimate': estimate,
+                'type': 'qoq_sa',
+            })
+
+    new_metrics = pd.DataFrame(metric_rows)
+    all_forecasts_df = pd.concat(
+        [new_point_forecasts, new_interval_forecasts, new_metrics],
+        ignore_index=True,
+    )
 
     _save_daily_history(all_forecasts_df, save_to, today)
 

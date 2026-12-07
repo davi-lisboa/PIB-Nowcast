@@ -26,6 +26,8 @@ O pipeline do projeto foi construído para ser modular, automatizado e orientado
 
 Os históricos `impacts.xlsx`, `forecasts.xlsx`, `factors.xlsx` e `news_impacts.xlsx` mantêm uma única execução por dia. Se o pipeline rodar novamente no mesmo dia, os registros daquele dia são substituídos pelos da execução mais recente; os dias anteriores permanecem no histórico. Os impactos de notícias e forecasts são exportados para os quatro trimestres seguintes. A automação também versiona a base de dados atualizada para que a execução seguinte compare a safra mais recente, em vez de reprocessar uma base antiga.
 
+Na especificação `ANNUAL`, o histórico de forecasts inclui YoY, nível do índice do PIB e QoQ dessazonalizado. O índice projetado é reconstruído a partir do YoY e do índice observado no mesmo trimestre do ano anterior; o QoQ SA é calculado após estender o índice e aplicar o X-13 multiplicativo com ARIMA `(0 1 2)(0 1 1)` e intervenções `TD`, `Easter[1]`, `LS2008.4` e `TC2020.2`. Os limites do QoQ SA combinam os limites adversos dos trimestres adjacentes.
+
 ## ▶️ Como rodar o pipeline
 
 Use o ambiente gerenciado pelo uv para executar o pipeline do projeto:

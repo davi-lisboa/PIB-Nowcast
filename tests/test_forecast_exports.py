@@ -1,4 +1,6 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -83,19 +85,71 @@ class ForecastExportTests(unittest.TestCase):
         self.assertAlmostEqual(fourth_index, expected_index)
 
     def test_annual_export_covers_four_quarters(self) -> None:
-        forecasts = get_new_forecasts_annual(
-            self.news,
-            self.model,
-            self.last_pib_date,
-            self.forecast_dates[0],
-        )
+        def fake_x13(endog, *, rawspec, x12path):
+            seasonal_factors = {1: 1.00, 2: 1.01, 3: 1.02, 4: 1.03}
+            seasonally_adjusted = endog * [
+                seasonal_factors[date.quarter] for date in endog.index
+            ]
+            return SimpleNamespace(seasadj=seasonally_adjusted)
+
+        with patch(
+            'pib_nowcast.utils.news.x13_arima_analysis',
+            side_effect=fake_x13,
+        ) as x13:
+            forecasts = get_new_forecasts_annual(
+                self.news,
+                self.model,
+                self.last_pib_date,
+                self.forecast_dates[0],
+                self.historical_pib_index,
+            )
 
         self.assertEqual(self.model.prediction_end, self.forecast_dates[-1])
         self.assertEqual(forecasts['reference date'].nunique(), 4)
-        self.assertEqual(forecasts['type'].value_counts().to_dict(), {'yoy': 12})
+        self.assertEqual(forecasts['type'].value_counts().to_dict(), {
+            'yoy': 12,
+            'index': 12,
+            'qoq_sa': 12,
+        })
         self.assertEqual(
             forecasts.loc[forecasts['estimate'] == 'predicted_mean'].shape[0],
-            4,
+            12,
+        )
+
+        first_date = self.forecast_dates[0]
+        index_forecast = forecasts.loc[
+            (forecasts['reference date'] == first_date)
+            & (forecasts['type'] == 'index')
+            & (forecasts['estimate'] == 'predicted_mean'),
+            'forecast',
+        ].iloc[0]
+        self.assertAlmostEqual(index_forecast, 101 * 1.01)
+
+        qoq_sa_forecast = forecasts.loc[
+            (forecasts['reference date'] == first_date)
+            & (forecasts['type'] == 'qoq_sa')
+            & (forecasts['estimate'] == 'predicted_mean'),
+            'forecast',
+        ].iloc[0]
+        expected_qoq_sa = (index_forecast * 1.01 / (104 * 1.00) - 1) * 100
+        self.assertAlmostEqual(qoq_sa_forecast, expected_qoq_sa)
+        self.assertEqual(x13.call_count, 1)
+        rawspec = x13.call_args.kwargs['rawspec']
+        self.assertIn('arima{model=(0 1 2)(0 1 1)}', rawspec)
+        self.assertIn('x11{mode=mult}', rawspec)
+        for intervention in ('td', 'easter[1]', 'LS2008.4', 'TC2020.2'):
+            self.assertIn(intervention, rawspec)
+
+        qoq_intervals = forecasts.loc[forecasts['type'] == 'qoq_sa'].pivot(
+            index='reference date',
+            columns='estimate',
+            values='forecast',
+        )
+        self.assertTrue(
+            (qoq_intervals['lower'] <= qoq_intervals['predicted_mean']).all()
+        )
+        self.assertTrue(
+            (qoq_intervals['predicted_mean'] <= qoq_intervals['upper']).all()
         )
 
 
